@@ -28,6 +28,16 @@ $cache->getInt("count", fn() => "zero"); // ❌ Throws TypeError
 
 Because callbacks are evaluated only once per cache key, they should ideally be **pure**: deterministic, free of side effects, and safe to run only once. Avoid callbacks that rely on global state or mutate external data.
 
+## Use function references for tidy code
+
+if the work that needs to be done to load the content is going to take time to load, it's probably going to be more than a couple of lines of code. Therefore, it would be beneficial to maintain the callback function in its own separate function or separate class.
+
+Rather than implementing the callback function inline, you can use PHP's [first class callable syntax](https://www.php.net/manual/en/functions.first_class_callable_syntax.php) to reference an external function.
+
+```php
+$cache->get("user-profile", $userRepository->getProfile(...));
+```
+
 ***
 
 By separating cache retrieval from value generation, FileCache lets you express fallback logic cleanly and efficiently within your code. In the next section, we'll explore what happens when data becomes outdated in [[cache invalidation]].
