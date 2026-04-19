@@ -29,7 +29,15 @@ This keeps the implementation simple and means expired entries are only refreshe
 
 ## Manual invalidation
 
-The high-level `Cache` API does not expose methods such as `invalidate()` or `checkValidity()`.
+The high-level `Cache` API exposes `invalidate()` for removing one cached entry by key:
+
+```php
+$cache->invalidate("user:105:profile");
+```
+
+This deletes the stored cache file for that key if it exists. If the key is already missing, the call has no effect.
+
+The next time that key is requested through `get()` or any typed getter, the callback will run again to repopulate the cache.
 
 For lower-level control, the library also includes `GT\FileCache\FileAccess`, which exposes:
 
