@@ -1,4 +1,6 @@
 + [[Home]]
++ [[Quick start guide]]
 + [[Type safety]]
 + [[Callback handling]]
 + [[Cache invalidation]]
++ [[Cache keys and storage]]

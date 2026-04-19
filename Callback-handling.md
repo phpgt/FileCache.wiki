@@ -1,43 +1,66 @@
-When retrieving a value from the cache using any `get*()` method, you're required to provide a callback. This is a core concept in `FileCache` - if there is valid data in the cache, the callback will be skipped, and the data will be loaded from the cache. Only when there is no valid data in the cache will the callback execute, which will perform the work required to refresh the cache.
+Every call to `GT\FileCache\Cache` is built around a callback.
+
+The callback tells the cache how to produce a fresh value if the cached entry is missing or expired. If a fresh cached value already exists, the callback is not executed.
 
 ```php
-$value = $cache->get("example-key", someExpensiveOperation(...));
+$profile = $cache->get("user:105:profile", fn() => loadUserProfile(105));
 ```
 
-If there is valid data in the `example-key` cache, it will be returned, otherwise `someExpensiveOperation()` will be called.
+## When the callback runs
 
-## Caching the result
+The callback is executed when:
 
-When the callback is executed, its return value is:
+- there is no cache file for the key
+- the cache file exists but is older than the configured lifetime
 
-1. Stored on disk using the configured cache mechanism (typically handled automatically via `FileAccess`),
-2. Optionally validated against the expected type (for typed getters),
-3. Returned directly to your code.
+If the cache file exists and is still fresh, the callback is skipped and the cached value is returned immediately.
 
-Future calls to `get*()` for the same key will bypass the callback, only using the cached result.
+## What happens to the return value
 
-## Return type consistency
+When the callback runs successfully, its return value is:
 
-When using a type-safe getter like `getInt()` or `getTypedArray()`, the return value of the callback must match the expected type. If it doesn't, a `TypeError` will be thrown.
+1. serialised and written to the cache directory
+2. returned to the caller
+
+That means the callback should always return a value that PHP can serialise safely.
+
+## Handling generation failures
+
+If generating a replacement value fails, the callback can throw `GT\FileCache\CacheValueGenerationException`:
 
 ```php
-$cache->getInt("count", fn() => "zero"); // ❌ Throws TypeError
+use GT\FileCache\CacheValueGenerationException;
+
+$content = $cache->get("remote:feed", function():string {
+	$response = file_get_contents("https://example.com/feed");
+	if($response === false) {
+		throw new CacheValueGenerationException("Feed request failed");
+	}
+
+	return $response;
+});
 ```
 
-## Pure functions are encouraged
+When that exception is thrown during cache generation, FileCache returns `null` and does not write a replacement file.
 
-Because callbacks are evaluated only once per cache key, they should ideally be **pure**: deterministic, free of side effects, and safe to run only once. Avoid callbacks that rely on global state or mutate external data.
+## `null` is still a valid cached value
 
-## Use function references for tidy code
-
-if the work that needs to be done to load the content is going to take time to load, it's probably going to be more than a couple of lines of code. Therefore, it would be beneficial to maintain the callback function in its own separate function or separate class.
-
-Rather than implementing the callback function inline, you can use PHP's [first class callable syntax](https://www.php.net/manual/en/functions.first_class_callable_syntax.php) to reference an external function.
+Returning `null` from the callback is different from throwing `CacheValueGenerationException`.
 
 ```php
-$cache->get("user-profile", $userRepository->getProfile(...));
+$value = $cache->get("optional:value", fn() => null);
 ```
 
-***
+In that case, `null` is written to the cache and treated as a normal cached value on later reads.
 
-By separating cache retrieval from value generation, FileCache lets you express fallback logic cleanly and efficiently within your code. In the next section, we'll explore what happens when data becomes outdated in [[cache invalidation]].
+## Keep callbacks focused
+
+In practice, callbacks are easiest to reason about when they only fetch or compute the value and then return it. If the logic is more than a few lines, it is usually clearer to move it into a separate function or method and pass a callable reference.
+
+```php
+$profile = $cache->get("user:105:profile", $userRepository->loadProfile(...));
+```
+
+---
+
+Next, move on to [[Cache invalidation]] for the cache lifetime model.

@@ -1,52 +1,92 @@
-The FileCache system provides the type-agnostic `get()` function - it returns whatever data was originally cached, with no assumptions or type conversions - but there are also type-safe accessor methods that validate or cast the returned data as needed.
+`GT\FileCache\Cache` exposes one untyped getter and several typed getters.
 
-## Basic getter (not type safe)
+The untyped `get()` method returns whatever value was cached. The typed methods either cast, convert, or validate the cached value before returning it.
+
+## The available getters
+
+- `get(string $name, callable $callback):mixed`
+- `getString(string $name, callable $callback):string`
+- `getInt(string $name, callable $callback):int`
+- `getFloat(string $name, callable $callback):float`
+- `getBool(string $name, callable $callback):bool`
+- `getDateTime(string $name, callable $callback):DateTimeInterface`
+- `getArray(string $name, callable $callback):array`
+- `getTypedArray(string $name, string $className, callable $callback):array`
+- `getInstance(string $name, string $className, callable $callback):object`
+
+## Basic getter
 
 ```php
 $value = $cache->get("username", fn() => "guest");
 ```
 
-This call will return exactly what was cached (or computed via the fallback callback). If you expect a string but the cached value turns out to be an array, you won't get an error = you'll just get the array, so your code will need to validate its own data when using the `get` function.
+This method is useful when the calling code already knows how to handle the cached value.
 
-## Type safe getters
+## Scalar getters
 
-To enforce type safety, FileCache offers the following typed accessors:
-
-+ `getString(string $name, callable $callback)`
-+ `getInt(string $name, callable $callback)`
-+ `getFloat(string $name, callable $callback)`
-+ `getBool(string $name, callable $callback)`
-+ `getDateTime(string $name, callable $callback)` - returns a DateTimeInterface by either unserialising a class, using a date string, or using a unix timestamp.
-+ `getArray(string $name, callable $callback)` - returns an array (note that this function does not ensure the type of the array contents)
-+ `getInstance(string $name, class-string $className, callable $callback)` - ensures the cached value is an instance of a given class, or scalar type
-+ `getTypedArray(string $name, class-string $className, callable $callback)`
-
-These methods either cast values or throw a `TypeError` when the conversion isn't valid. This ensures that the cache doesn't silently corrupt your application's expectations.
-
-### Example: `getInt`
+`getString()`, `getInt()`, `getFloat()`, and `getBool()` follow PHP's normal scalar casting behaviour:
 
 ```php
-$visitCount = $cache->getInt("visit-count", fn() => 0);
+$count = $cache->getInt("visits", fn() => "105"); // String "105" will be cast to int `105`.
+$enabled = $cache->getBool("feature-flag", fn() => "1"); // String "1" will be cast to `true`
 ```
 
-Even if the original value is a string like "105", this will safely return the integer `105`. If the value is not numeric (e.g. "One hundred and five"), a `TypeError` will be thrown.
+That means these methods do not perform strict validation. If the cached value can be cast by PHP, the cast result is returned.
 
-### Example: `getTypedArray`
+## Date and time getter
 
-You can also validate arrays at a more granular level:
+`getDateTime()` accepts several common cached forms:
+
+- an existing `DateTimeInterface` instance
+- an integer Unix timestamp
+- a string accepted by `DateTimeImmutable`
 
 ```php
-$files = $cache->getTypedArray("fileList", SplFileInfo::class, fn() => []);
+$publishedAt = $cache->getDateTime("article:publishedAt", fn() => "2026-04-19 09:30:00");
 ```
 
-This will validate that every element in the array is an instance of `SplFileInfo`. If even one element is not, a `TypeError` will be thrown. 
+The return value is always a `DateTimeInterface`.
 
-This also supports scalar types:
+## Array getter
+
+`getArray()` only checks that the cached value is an array:
 
 ```php
-$ids = $cache->getTypedArray("user-ids", "int", fn() => []);
+$config = $cache->getArray("app:config", fn() => ["debug" => false]);
 ```
 
-***
+If the cached value is not an array, a `TypeError` is thrown.
 
-In all of the examples above, a stubbed callback is used (e.g. `fn() => []`) to simulate a cache miss and provide a default value. This callback is only invoked if no valid cached value exists. While this makes the examples easier to read in isolation, it's worth noting that these callbacks play a critical role in how the FileCache system lazily populates its entries. In the next section, we'll take a closer look at [[callback handling]].
+## Typed arrays
+
+`getTypedArray()` validates every value in the array and returns a converted array of the requested type:
+
+```php
+$ids = $cache->getTypedArray("user:ids", "int", fn() => ["1", 2, 3.0]);
+$files = $cache->getTypedArray("files", SplFileInfo::class, fn() => []);
+```
+
+The supported scalar type names are:
+
+- `"int"` or `"integer"`
+- `"float"` or `"double"`
+- `"string"`
+- `"bool"` or `"boolean"`
+
+We can also pass a class name to require every element to be an instance of that class.
+
+If any element cannot be converted or validated, a `TypeError` is thrown.
+
+## Single object instances
+
+`getInstance()` ensures that the cached value is an instance of the class we ask for:
+
+```php
+$file = $cache->getInstance("report:file", SplFileInfo::class, function():SplFileInfo {
+	return new SplFileInfo("/tmp/report.txt");
+});
+```
+
+---
+
+Now move on to [[Callback handling]] to see when the callback runs and how cache population failures are handled.

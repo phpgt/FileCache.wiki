@@ -1,19 +1,45 @@
-FileCache provides explicit methods to invalidate cached entries when they are no longer valid.
+FileCache uses time-based invalidation.
 
-Remove a specific cache entry by calling the `invalidate` method:
+Each `Cache` instance is constructed with a lifetime in seconds. Once a cached entry is older than that lifetime, it is treated as invalid and the next read will regenerate it through the callback.
 
-```php
-$cache->invalidate("user-profile");
-```
-
-Check whether a cache's key is valid with the `checkValidity` method:
+## Configuring the lifetime
 
 ```php
-if($cache->checkValidity("user-profile")) {
-	// do something ...
-}
+use GT\FileCache\Cache;
+
+$cache = new Cache(
+	__DIR__ . "/cache",
+	60 * 30
+);
 ```
 
-## Automatic invalidation
+In this example, every entry created by that `Cache` instance remains valid for 30 minutes.
 
-When constructing the `Cache` class, the `$secondsValid` parameter is used to indicate how long a cache is valid for. The default value is 1 hour. After the time expires, the cache will become invalid, so the next time the cache is read, the callback function will be executed to refresh the cache.
+If no lifetime is provided, the default is 1 hour.
+
+## How invalidation happens
+
+There is no background cleanup job and no proactive refresh process in the library. Invalidation happens when we attempt to read a key:
+
+1. FileCache checks whether the cache file exists.
+2. FileCache compares the file modification time with the configured lifetime.
+3. If the entry is too old, the callback is executed to generate a replacement value.
+
+This keeps the implementation simple and means expired entries are only refreshed when they are actually needed again.
+
+## Manual invalidation
+
+The high-level `Cache` API does not expose methods such as `invalidate()` or `checkValidity()`.
+
+For lower-level control, the library also includes `GT\FileCache\FileAccess`, which exposes:
+
+- `getData()`
+- `setData()`
+- `checkValidity()`
+- `invalidate()`
+
+That class is also the optional third constructor argument to `Cache`, so applications with custom cache management requirements can work at the lower level when needed.
+
+---
+
+For details on how keys map to filenames on disk, continue with [[Cache keys and storage]].
